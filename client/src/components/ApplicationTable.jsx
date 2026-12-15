@@ -23,7 +23,7 @@ export default function ApplicationTable({ applications, onEdit, onDelete, filte
           </tr>
         </thead>
         <tbody>
-          {applications.map((a) => (
+          {applications.slice(0, 5).map((a) => (
             <tr key={a._id}>
               <td data-label="Company"><strong>{a.company}</strong></td>
               <td data-label="Role">{a.role}</td>
