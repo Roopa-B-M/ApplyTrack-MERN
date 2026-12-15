@@ -1,177 +1,172 @@
-# ApplyTrack – Job Application & Placement Tracker
+# ApplyTrack-MERN — Job Application Tracker
 
-A MERN-stack dashboard for tracking internship and job applications: add, search, filter, edit, delete and monitor progress, with live statistics computed in MongoDB.
-
-## Problem statement
-Students and fresh graduates apply to many companies and lose track of dates, rounds, interviews and results. ApplyTrack gives them one place to organise every application.
-
-## Objectives
-- Provide full CRUD for job applications backed by MongoDB.
-- Show real-time statistics and a stage-wise chart computed from stored data.
-- Offer case-insensitive search and status / job-type filters.
-- Handle validation, loading, empty and error states clearly.
+ApplyTrack-MERN is a MERN-stack web application for tracking internship and job applications. It solves a common problem for students and fresh graduates: when someone applies to many companies, it is easy to lose track of application dates, current stages, follow-ups, interviews, and results. ApplyTrack gives each user one private place to record, search, filter, update, and monitor every application.
 
 ## Features
-- Add / view / edit / delete applications (delete asks for confirmation)
-- Search by company or role (partial, case-insensitive, debounced)
-- Filter by status and job type, with "Clear filters"
-- Dashboard cards: Total, Active, Interviews, Selected (plus Rejected and per-status counts via MongoDB aggregation)
-- Status chart (progress bars), responsive layout (table becomes cards on phones)
-- Toast notifications, loading spinner, empty states, API-offline banner with Retry
-- Client-side and server-side validation
 
-## Technologies
-MongoDB + Mongoose, Express.js, React 18 (Vite), Node.js. Tests: Jest + Supertest.
+- **Register/login with JWT:** users can create an account and sign in. The API returns `{ success, data: { token, user } }`, and protected requests send the token as `Authorization: Bearer <token>`. Tokens are signed with `JWT_SECRET` and expire after 7 days.
+- **bcrypt password hashing:** passwords are hashed with bcrypt before they are saved; plaintext passwords are never stored.
+- **Per-user data isolation:** each job application stores a required `user` ObjectId referencing the `User` model. On create, the owner is set from the verified token (`req.user.id`), never from the request body. List, read, update, delete, and stats queries are filtered by the signed-in user, so another user's record returns `404`.
+- **CRUD for applications:** add, view, edit, and delete applications. Deleting asks for confirmation first.
+- **Search and filters:** search by company or role with partial, case-insensitive matching (debounced in the UI), plus filters for status and job type with a "Clear filters" action.
+- **Stats dashboard using a MongoDB aggregation:** a `$match` on the current user followed by a `$group` by status computes total, active, interview, selected, and rejected counts, plus per-status counts for the stage chart. "Active" means Applied + Assessment + Interview + On Hold.
+- **Validation and a central error handler:** the client and the Mongoose schemas validate input (required fields, enums, length limits, URL format, email/password rules on auth forms). Server errors go through one central handler and return a consistent shape: `{ success: false, message, errors? }`, with per-field messages shown in the forms.
+- **Clear UI states:** loading spinner, empty states, toast notifications, an error banner with Retry when the API is unreachable, and a responsive layout (the table becomes stacked cards on phones).
+
+## Technologies used
+
+- **Backend:** Node.js, Express, MongoDB with Mongoose, bcrypt, jsonwebtoken, cors, dotenv
+- **Frontend:** React 18, Vite, React Context, Fetch API
+- **Testing:** Jest, Supertest, mongodb-memory-server
 
 ## Architecture
-```
-React (Vite, :5173)  --fetch /api-->  Express (:5000)  --Mongoose-->  MongoDB
- components/pages        routes -> controllers -> model       JobApplication collection
- services/api.js         central errorHandler middleware
-```
-Flow: a UI action calls `services/api.js` → Express route → controller validates the ID/input → Mongoose model (schema validation) → JSON `{ success, data | message, errors? }`. After any write, `App.jsx` bumps `refreshKey`, so the Dashboard re-fetches the list and stats.
 
-## Folder structure
 ```
 ApplyTrack-MERN/
 ├── client/
 │   ├── index.html, vite.config.js, package.json, .env.example
 │   └── src/
 │       ├── main.jsx, App.jsx, styles.css
+│       ├── context/AuthContext.jsx
 │       ├── services/api.js
-│       ├── pages/Dashboard.jsx
-│       └── components/ Sidebar, Header, StatCard, ApplicationTable,
-│                       ApplicationForm, StatusBadge, DashboardChart
-├── server/
-│   ├── package.json, .env.example
-│   ├── src/
-│   │   ├── server.js (connect DB, listen), app.js (middleware, routes)
-│   │   ├── config/db.js
-│   │   ├── models/JobApplication.js
-│   │   ├── controllers/applicationController.js
-│   │   ├── routes/applicationRoutes.js
-│   │   ├── middleware/errorHandler.js
-│   │   └── utils/ AppError.js, asyncHandler.js
-│   └── tests/applications.test.js
-├── README.md, CODE0_MASTER_PROMPT.md, .gitignore
+│       ├── pages/ Dashboard.jsx, Login.jsx, Register.jsx
+│       └── components/ ProtectedRoute, Sidebar, Header, StatCard,
+│                       DashboardChart, ApplicationTable, ApplicationForm, StatusBadge
+└── server/
+    ├── package.json, .env.example
+    ├── src/
+    │   ├── server.js, app.js
+    │   ├── config/db.js
+    │   ├── models/ User.js, JobApplication.js
+    │   ├── controllers/ authController.js, applicationController.js
+    │   ├── routes/ authRoutes.js, applicationRoutes.js
+    │   ├── middleware/ auth.js, errorHandler.js
+    │   └── utils/ AppError.js, asyncHandler.js
+    └── tests/applications.test.js
 ```
 
-## Database schema (`jobapplications` collection)
-| Field | Type | Rules |
-|---|---|---|
-| company | String | required, trimmed, max 100 |
-| role | String | required, trimmed, max 100 |
-| location | String | max 100 |
-| jobType | String | enum: Full-time, Internship, Part-time, Contract, Other (default Full-time) |
-| applicationDate | Date | required |
-| package | String | max 50 |
-| jobUrl | String | must start with http(s)://, max 500 |
-| status | String | enum: Applied, Assessment, Interview, Selected, Rejected, On Hold (default Applied) |
-| followUpDate | Date | optional |
-| notes | String | max 1000 |
-| createdAt / updatedAt | Date | automatic timestamps |
+**Request flow:** a React form (Login/Register, or the application add/edit form) calls the API service in `services/api.js`, which sends the stored token as `Authorization: Bearer <token>`. Express routes the request to the auth middleware for `/api/applications`, which verifies the JWT, loads the user, and sets `req.user`. The controller whitelists allowed fields, scopes every query to `req.user.id` (and stamps the owner on create), and the Mongoose model validates the document before it is read from or written to MongoDB. Responses return as JSON through the central error handler when something fails; a `401` from a protected endpoint clears the stored session and returns the app to the login view.
 
-## API documentation
-Base URL: `http://localhost:5000/api`. All responses are JSON with `success`.
+## Setup and installation
 
-| Method | Endpoint | Description | Success |
-|---|---|---|---|
-| GET | `/health` | API + DB connection status | 200 (503 if DB down) |
-| GET | `/applications?search=&status=&jobType=` | List, newest application date first | 200 |
-| GET | `/applications/:id` | Get one | 200 |
-| POST | `/applications` | Create | 201 |
-| PUT | `/applications/:id` | Update (validated) | 200 |
-| DELETE | `/applications/:id` | Delete | 200 |
-| GET | `/applications/stats/summary` | `{ total, active, interviews, selected, rejected, byStatus }` | 200 |
-
-Errors: `400` validation / invalid ID / malformed JSON (with `errors: [{field, message}]`), `404` not found, `503` database error, `500` unexpected.
-"Active" = Applied + Assessment + Interview + On Hold.
-
-## Installation and setup
-Prerequisites: Node.js 18+, and either local MongoDB or a MongoDB Atlas cluster.
+Prerequisites: Node.js with npm, and either a local MongoDB instance or a MongoDB Atlas cluster.
 
 ```bash
 # Backend
 cd server
 npm install
-cp .env.example .env      # Windows: copy .env.example .env
-# edit .env and set MONGODB_URI (local or Atlas)
-npm run dev               # http://localhost:5000
+copy .env.example .env        # Windows; on macOS/Linux: cp .env.example .env
+# edit .env: set MONGODB_URI and JWT_SECRET (see below)
 
-# Frontend (new terminal)
+# Frontend
 cd client
 npm install
-cp .env.example .env      # optional; defaults to http://localhost:5000/api
-npm run dev               # http://localhost:5173
+copy .env.example .env        # optional; VITE_API_URL defaults to http://localhost:5000/api
 ```
 
-### Environment variables
-`server/.env`: `PORT`, `MONGODB_URI`, `CLIENT_ORIGIN` (the frontend URL allowed by CORS).
-`client/.env`: `VITE_API_URL`.
-- Local: `mongodb://127.0.0.1:27017/applytrack`
-- Atlas: `mongodb+srv://<user>:<password>@<cluster>.mongodb.net/applytrack?retryWrites=true&w=majority` (allow your IP in Atlas Network Access). Never commit `.env`.
+Environment variables:
 
-## Testing
+| File | Variable | Purpose |
+|---|---|---|
+| `server/.env` | `MONGODB_URI` | MongoDB connection string, e.g. `mongodb://127.0.0.1:27017/applytrack` or your Atlas `mongodb+srv://...` URI |
+| `server/.env` | `JWT_SECRET` | Secret used to sign auth tokens (required) |
+| `server/.env` | `PORT` | API port (default `5000`) |
+| `server/.env` | `CLIENT_ORIGIN` | Frontend origin allowed by CORS (default `http://localhost:5173`) |
+| `client/.env` | `VITE_API_URL` | Base URL of the API |
+
+To generate a `JWT_SECRET`, create a long random string — for example with Node.js:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+```
+
+Copy the output into `JWT_SECRET=...` in `server/.env`. Use a different, long random value for any real deployment, and never commit `.env`.
+
+## How to run
+
+Use two terminals:
+
+```bash
+# Terminal 1 — server (http://localhost:5000)
+cd server
+npm run dev
+
+# Terminal 2 — client (http://localhost:5173)
+cd client
+npm run dev
+```
+
+Then open `http://localhost:5173`, register an account, and start adding applications.
+
+## Tests
+
 ```bash
 cd server
-npm test                                   # starts an in-memory MongoDB (downloads a binary on first run)
-# or against your own MongoDB:
-MONGO_TEST_URI=mongodb://127.0.0.1:27017/applytrack_test npm test
+npm test
 ```
-The 8 automated tests cover create/list, required-field validation, enum validation, invalid and unknown IDs, update/delete, search and filters, and stats.
 
-Manual checklist (UI): add, edit, delete (confirm dialog), search by company and role, status and job-type filters, clear filters, stats update after each change, refresh the page (data persists), stop the backend and reload (error banner + Retry).
+The suite uses an in-memory MongoDB by default and currently has **14 passing tests**, covering the auth API, the applications API, and per-user isolation.
 
 ## Screenshots
-_Add your own after running the app._
-- `docs/dashboard.png` – dashboard
-- `docs/applications.png` – table with filters
-- `docs/add-form.png` – add / edit form
-- `docs/mobile.png` – mobile layout
 
-## AI-Assisted Development Experience – Code0
-> **Template, not a record.** The activities below are suggested. Nothing here claims Code0 was used. Run each in the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0), then replace the placeholders with what actually happened. `CODE0_MASTER_PROMPT.md` has ready-to-paste prompts.
+![Login page](docs/login.png)
 
-### 1. Backend architecture and API development
-- **Task performed:** _[describe]_
-- **Example prompt:** "Review `server/src/controllers/applicationController.js`. Are the status codes and error responses consistent? Suggest improvements."
-- **What Code0 suggested:** _[fill in after using Code0]_
-- **What I verified independently:** _[e.g. ran the curl commands / Postman requests and checked status codes]_
-- **Final outcome:** _[fill in]_
+![Dashboard](docs/dashboard.png)
 
-### 2. MongoDB schema design and validation
-- **Task performed:** _[describe]_
-- **Example prompt:** "Review `JobApplication.js`. Which validations or indexes are missing for search and sorting by date?"
-- **What Code0 suggested:** _[fill in]_
-- **What I verified independently:** _[e.g. posted invalid enum and missing fields; checked documents in Compass]_
-- **Final outcome:** _[fill in]_
+![Applications list with filters](docs/applications.png)
 
-### 3. React component development
-- **Task performed:** _[describe]_
-- **Example prompt:** "Explain how `ApplicationForm.jsx` handles controlled inputs and validation. Suggest accessibility improvements."
-- **What Code0 suggested:** _[fill in]_
-- **What I verified independently:** _[e.g. tested the form on desktop and mobile widths]_
-- **Final outcome:** _[fill in]_
+![Add/edit application form](docs/form.png)
 
-### 4. Frontend and backend integration debugging
-- **Task performed:** _[describe]_
-- **Example prompt:** "My React app shows a CORS error calling the Express API. Walk me through checking `CLIENT_ORIGIN` and `VITE_API_URL`."
-- **What Code0 suggested:** _[fill in]_
-- **What I verified independently:** _[e.g. browser Network tab, backend logs]_
-- **Final outcome:** _[fill in]_
+![MongoDB Compass](docs/compass.png)
 
-### 5. Code review, refactoring and testing
-- **Task performed:** _[describe]_
-- **Example prompt:** "Review this project for bugs and security issues, and suggest extra Jest tests for edge cases."
-- **What Code0 suggested:** _[fill in]_
-- **What I verified independently:** _[e.g. ran `npm test` and reviewed each change before accepting it]_
-- **Final outcome:** _[fill in]_
+![Test results](docs/tests.png)
+
+## AI Development Experience with Code0
+
+I used Code0 throughout the development of ApplyTrack-MERN: to plan each piece of work before building it, to generate code that I reviewed before accepting, and to help write and extend the automated tests. After every task I reviewed the diffs, ran the tests, and verified the results manually, so nothing generated was merged on trust alone.
+
+### Task 1 — Project understanding
+
+- **What I asked:** Code0 to explain the project structure and the request flow.
+- **How Code0 helped:** it walked through the client and server folders and traced a request from the React form through the API service, Express routes, controller, and Mongoose model to MongoDB.
+- **What I independently verified:** I found `pickFields`, `findOrFail`, and the central error handler in the code and confirmed the explanation matched the source.
+- **Outcome:** the structure and request flow were explained and confirmed against the source.
+
+### Task 2 — JWT backend auth
+
+- **What I asked:** Code0 to add register/login routes returning a JWT, plus an auth middleware.
+- **How Code0 helped:** it added the register and login routes, the auth middleware, and tests (12 passing at that stage).
+- **What I independently verified:** testing with PowerShell, I found that a missing `JWT_SECRET` broke registration, and that responses are shaped `{ success, data: { token, user } }`, not `{ token, user }` as its summary said.
+- **Outcome:** the backend auth endpoints and tests were in place, and manual testing clarified the required `JWT_SECRET` configuration and the actual response shape.
+
+### Task 3 — Data isolation fix
+
+- **What I asked:** after my two-user manual test showed user B could list and delete user A's applications — which Code0's tests had missed — I asked Code0 to add a `user` field and scope every query to the signed-in user.
+- **How Code0 helped:** it added the required `user` reference to the application model and filtered the list, single-record, update, delete, and stats queries by that user.
+- **What I independently verified:** I re-tested with two users: user B sees a count of 0 for user A's data, deleting user A's record as user B returns `404`, and 14 tests pass.
+- **Outcome:** applications are isolated per user, proven by the manual two-user re-test and the passing test suite.
+
+### Task 4 — Frontend login
+
+- **What I asked:** Code0 to add authentication to the React client.
+- **How Code0 helped:** it added an `AuthContext`, Login/Register pages, the `Authorization: Bearer` header in the API service, `401` handling that clears the session and returns to login, a logout button, and a `ProtectedRoute` gate — using view state instead of React Router.
+- **What I independently verified:** I tested a wrong password, session persistence across a page refresh, logout, and that two users see separate data.
+- **Outcome:** the client login flow was added and manually tested for those cases.
 
 ## Known limitations
-- No authentication: all data is in one shared workspace (the "Placement Season" profile is a visual placeholder).
-- No pagination (the full filtered list is returned).
-- Frontend has no automated tests; the UI was verified by building, not by browser testing.
-- Dates are handled as UTC calendar dates, so edge cases may show one day off in unusual time zones.
 
-## Future enhancements
-User accounts, pagination, follow-up reminders, calendar view, CSV export, kanban board, file attachments (resume / offer letters).
+- No pagination: the full filtered list is returned in one response.
+- No URL routing: the client uses internal view state, so screens do not have their own URLs.
+- No frontend tests: only the server has automated tests.
+- The token is stored in `localStorage`; httpOnly cookies would be more secure.
+- No server-side rule that `followUpDate` must be after `applicationDate`.
+- `package` is free text, with no structured amount/currency.
+
+## Future improvements
+
+- Add pagination to the applications list (and matching UI controls).
+- Introduce URL routing (for example React Router) so Dashboard, Applications, Login, and Register have real paths.
+- Add frontend tests for the auth flow and main screens.
+- Move the token into httpOnly cookies instead of `localStorage`.
+- Enforce on the server that `followUpDate` is not before `applicationDate`.
+- Make `package` a structured field (amount and currency) instead of free text.
