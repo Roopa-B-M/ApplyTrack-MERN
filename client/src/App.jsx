@@ -3,6 +3,7 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import ApplicationForm from './components/ApplicationForm';
 import Dashboard from './pages/Dashboard';
+import ProtectedRoute from './components/ProtectedRoute';
 import * as api from './services/api';
 
 export default function App() {
@@ -45,6 +46,7 @@ export default function App() {
   };
 
   return (
+    <ProtectedRoute>
     <div className="layout">
       <Sidebar view={view} onNavigate={navigate} open={menuOpen} onClose={() => setMenuOpen(false)} />
       <main className="content">
@@ -63,5 +65,6 @@ export default function App() {
 
       {toast && <div className={`toast toast-${toast.type}`} role="status">{toast.message}</div>}
     </div>
+    </ProtectedRoute>
   );
 }

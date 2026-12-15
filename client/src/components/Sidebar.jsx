@@ -1,3 +1,8 @@
+import { useAuth } from '../context/AuthContext';
+
+const initialsOf = (name = '') =>
+  name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+
 const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: '▦' },
   { id: 'applications', label: 'Applications', icon: '☰' },
@@ -5,6 +10,7 @@ const NAV = [
 ];
 
 export default function Sidebar({ view, onNavigate, open, onClose }) {
+  const { user, logout } = useAuth();
   return (
     <>
       {open && <div className="scrim" onClick={onClose} />}
@@ -21,11 +27,14 @@ export default function Sidebar({ view, onNavigate, open, onClose }) {
           ))}
         </nav>
         <div className="workspace">
-          <span className="avatar">PS</span>
-          <div>
-            <strong>Placement Season</strong>
-            <small>Personal workspace</small>
+          <span className="avatar">{initialsOf(user?.name)}</span>
+          <div className="workspace-text">
+            <strong>{user?.name || 'Signed in'}</strong>
+            <small>{user?.email || ''}</small>
           </div>
+          <button type="button" className="btn btn-ghost logout-btn" onClick={logout}>
+            Logout
+          </button>
         </div>
       </aside>
     </>
