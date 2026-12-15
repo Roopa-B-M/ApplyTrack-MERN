@@ -16,16 +16,17 @@ const pickFields = (body = {}) => {
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const findOrFail = async (id) => {
+const findOrFail = async (id, userId) => {
   if (!mongoose.isValidObjectId(id)) throw new AppError('Invalid application ID', 400);
-  const doc = await JobApplication.findById(id);
+  // Scoped by owner: another user's record matches nothing and reads as 404.
+  const doc = await JobApplication.findOne({ _id: id, user: userId });
   if (!doc) throw new AppError('Application not found', 404);
   return doc;
 };
 
 exports.getApplications = asyncHandler(async (req, res) => {
   const { search, status, jobType } = req.query;
-  const filter = {};
+  const filter = { user: req.user.id };
   if (search && search.trim()) {
     const rx = new RegExp(escapeRegex(search.trim()), 'i'); // partial, case-insensitive
     filter.$or = [{ company: rx }, { role: rx }];
@@ -37,30 +38,34 @@ exports.getApplications = asyncHandler(async (req, res) => {
 });
 
 exports.getApplication = asyncHandler(async (req, res) => {
-  res.json({ success: true, data: await findOrFail(req.params.id) });
+  res.json({ success: true, data: await findOrFail(req.params.id, req.user.id) });
 });
 
 exports.createApplication = asyncHandler(async (req, res) => {
-  const data = await JobApplication.create(pickFields(req.body));
+  // Owner comes only from the verified token, never from the body (`user` is not whitelisted).
+  const data = await JobApplication.create({ ...pickFields(req.body), user: req.user.id });
   res.status(201).json({ success: true, message: 'Application added', data });
 });
 
 exports.updateApplication = asyncHandler(async (req, res) => {
-  const doc = await findOrFail(req.params.id);
+  const doc = await findOrFail(req.params.id, req.user.id);
   doc.set(pickFields(req.body));
   await doc.save(); // save() runs full schema validation
   res.json({ success: true, message: 'Application updated', data: doc });
 });
 
 exports.deleteApplication = asyncHandler(async (req, res) => {
-  const doc = await findOrFail(req.params.id);
+  const doc = await findOrFail(req.params.id, req.user.id);
   await doc.deleteOne();
   res.json({ success: true, message: 'Application deleted', data: { _id: doc._id } });
 });
 
 // Uses a MongoDB aggregation to count documents per status.
 exports.getStats = asyncHandler(async (req, res) => {
-  const grouped = await JobApplication.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]);
+  const grouped = await JobApplication.aggregate([
+    { $match: { user: new mongoose.Types.ObjectId(req.user.id) } },
+    { $group: { _id: '$status', count: { $sum: 1 } } },
+  ]);
   const byStatus = Object.fromEntries(STATUSES.map((s) => [s, 0]));
   grouped.forEach((g) => { byStatus[g._id] = g.count; });
   const total = Object.values(byStatus).reduce((a, b) => a + b, 0);

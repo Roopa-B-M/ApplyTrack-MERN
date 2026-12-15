@@ -5,6 +5,7 @@ const STATUSES = ['Applied', 'Assessment', 'Interview', 'Selected', 'Rejected', 
 
 const jobApplicationSchema = new mongoose.Schema(
   {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: [true, 'User is required'] },
     company: { type: String, required: [true, 'Company name is required'], trim: true, maxlength: [100, 'Company name must be 100 characters or fewer'] },
     role: { type: String, required: [true, 'Job role is required'], trim: true, maxlength: [100, 'Job role must be 100 characters or fewer'] },
     location: { type: String, trim: true, maxlength: [100, 'Location must be 100 characters or fewer'], default: '' },

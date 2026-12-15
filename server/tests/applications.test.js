@@ -115,3 +115,45 @@ describe('applications API', () => {
     expect(body.data).toMatchObject({ total: 3, active: 2, interviews: 1, selected: 1, rejected: 0 });
   });
 });
+
+describe('per-user isolation', () => {
+  // Registers a second user B alongside the per-test user A (`token`).
+  const registerB = async () => {
+    const res = await request(app).post('/api/auth/register').send({ name: 'User B', email: 'b@test.com', password: 'secret123' });
+    return res.body.data.token;
+  };
+  const asB = (req, tokenB) => req.set('Authorization', `Bearer ${tokenB}`);
+
+  test("user B cannot list, read, update or delete user A's application", async () => {
+    const tokenB = await registerB();
+    const { body } = await auth(request(app).post('/api/applications')).send(valid);
+    const id = body.data._id;
+
+    // Listing: B sees none of A's records.
+    const listB = await asB(request(app).get('/api/applications'), tokenB);
+    expect(listB.body.count).toBe(0);
+
+    // Single-record access: every operation on A's id is a 404 for B.
+    expect((await asB(request(app).get(`/api/applications/${id}`), tokenB)).status).toBe(404);
+    expect((await asB(request(app).put(`/api/applications/${id}`), tokenB).send({ status: 'Rejected' })).status).toBe(404);
+    expect((await asB(request(app).delete(`/api/applications/${id}`), tokenB)).status).toBe(404);
+
+    // The record is untouched.
+    const check = await auth(request(app).get(`/api/applications/${id}`));
+    expect(check.status).toBe(200);
+    expect(check.body.data.status).toBe('Applied');
+  });
+
+  test('stats count only the caller\'s own records', async () => {
+    const tokenB = await registerB();
+    await auth(request(app).post('/api/applications')).send(valid); // A: 1 record
+    await asB(request(app).post('/api/applications'), tokenB).send({ ...valid, company: 'B Corp', status: 'Interview' });
+    await asB(request(app).post('/api/applications'), tokenB).send({ ...valid, company: 'B Corp', status: 'Selected' });
+
+    const statsB = await asB(request(app).get('/api/applications/stats/summary'), tokenB);
+    expect(statsB.body.data).toMatchObject({ total: 2, active: 1, interviews: 1, selected: 1, rejected: 0 });
+
+    const statsA = await auth(request(app).get('/api/applications/stats/summary'));
+    expect(statsA.body.data).toMatchObject({ total: 1, active: 1, interviews: 0, selected: 0, rejected: 0 });
+  });
+});
